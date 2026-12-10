@@ -1,3 +1,4 @@
+
 import re
 import time
 import subprocess
@@ -10,7 +11,6 @@ from speech.speech import speak
 
 
 class TimeSkill(BaseSkill):
-
     def __init__(self, context):
         self.context = context
 
@@ -21,12 +21,18 @@ class TimeSkill(BaseSkill):
     def can_handle(self, query):
         query = query.lower().strip()
 
+        timer_words = [
+            "set a timer",
+            "start a timer",
+            "timer for",
+            "timer",
+        ]
+
         time_words = [
             "what time",
             "current time",
             "tell me the time",
             "time now",
-            "time"
         ]
 
         date_words = [
@@ -35,37 +41,18 @@ class TimeSkill(BaseSkill):
             "todays date",
             "current date",
             "what day",
-            "today"
+            "today",
         ]
 
-        timer_words = [
-            "set a timer",
-            "start a timer",
-            "timer for",
-            "timer"
-        ]
-
-        if any(word in query for word in timer_words):
-            return True
-
-        if any(word in query for word in time_words):
-            return True
-
-        if any(word in query for word in date_words):
-            return True
-
-        return False
-
-    # =========================================================
-    # MAIN HANDLER
-    # =========================================================
+        return (
+            any(word in query for word in timer_words)
+            or any(word in query for word in time_words)
+            or any(word in query for word in date_words)
+            or query == "time"
+        )
 
     def handle(self, query):
         query = query.lower().strip()
-
-        # -----------------------------------------------------
-        # TIMER
-        # -----------------------------------------------------
 
         if (
             "set a timer" in query
@@ -75,10 +62,6 @@ class TimeSkill(BaseSkill):
         ):
             self._handle_timer(query)
             return
-
-        # -----------------------------------------------------
-        # TIME
-        # -----------------------------------------------------
 
         if (
             "what time" in query
@@ -90,10 +73,6 @@ class TimeSkill(BaseSkill):
             self._tell_time()
             return
 
-        # -----------------------------------------------------
-        # DATE
-        # -----------------------------------------------------
-
         if (
             "what date" in query
             or "today's date" in query
@@ -103,1172 +82,472 @@ class TimeSkill(BaseSkill):
             or query == "today"
         ):
             self._tell_date()
-            return
 
     # =========================================================
-    # TIME
+    # TIME AND DATE
     # =========================================================
 
     def _tell_time(self):
-        current_time = datetime.now()
+        now = datetime.now()
+        hour = now.strftime("%I").lstrip("0")
+        minute = now.strftime("%M")
+        period = now.strftime("%p")
 
-        hour = current_time.strftime("%I").lstrip("0")
-        minute = current_time.strftime("%M")
-        period = current_time.strftime("%p")
-
-        speak(
-            f"The time is {hour} {minute} {period}"
-        )
-
-    # =========================================================
-    # DATE
-    # =========================================================
+        speak(f"The time is {hour} {minute} {period}")
 
     def _tell_date(self):
-        current_date = datetime.now()
+        now = datetime.now()
+        day = now.strftime("%d").lstrip("0")
+        month = now.strftime("%B")
+        year = now.strftime("%Y")
+        weekday = now.strftime("%A")
 
-        day = current_date.strftime("%d").lstrip("0")
-        month = current_date.strftime("%B")
-        year = current_date.strftime("%Y")
-        weekday = current_date.strftime("%A")
-
-        speak(
-            f"Today is {weekday}, {day} {month} {year}"
-        )
+        speak(f"Today is {weekday}, {day} {month} {year}")
 
     # =========================================================
-    # TIMER COMMAND PARSING
+    # TIMER PARSING
     # =========================================================
 
     def _handle_timer(self, query):
-
         hours = 0
         minutes = 0
         seconds = 0
 
-        # -----------------------------------------------------
-        # Hours
-        # -----------------------------------------------------
-
-        hour_match = re.search(
-            r"(\d+)\s*(?:hour|hours|hr|hrs)",
-            query
+        match = re.search(
+            r"(\d+)\s*(?:hour|hours|hr|hrs)\b", query
         )
+        if match:
+            hours = int(match.group(1))
 
-        if hour_match:
-            hours = int(hour_match.group(1))
-
-        # -----------------------------------------------------
-        # Minutes
-        # -----------------------------------------------------
-
-        minute_match = re.search(
-            r"(\d+)\s*(?:minute|minutes|min|mins)",
-            query
+        match = re.search(
+            r"(\d+)\s*(?:minute|minutes|min|mins)\b", query
         )
+        if match:
+            minutes = int(match.group(1))
 
-        if minute_match:
-            minutes = int(minute_match.group(1))
-
-        # -----------------------------------------------------
-        # Seconds
-        # -----------------------------------------------------
-
-        second_match = re.search(
-            r"(\d+)\s*(?:second|seconds|sec|secs)",
-            query
+        match = re.search(
+            r"(\d+)\s*(?:second|seconds|sec|secs)\b", query
         )
-
-        if second_match:
-            seconds = int(second_match.group(1))
-
-        # -----------------------------------------------------
-        # If no duration was understood
-        # -----------------------------------------------------
+        if match:
+            seconds = int(match.group(1))
 
         if hours == 0 and minutes == 0 and seconds == 0:
-            speak(
-                "Please tell me the timer duration."
-            )
+            speak("Please tell me the timer duration.")
             return
 
         print(
-            f"Timer requested: "
-            f"{hours} hours, "
-            f"{minutes} minutes, "
-            f"{seconds} seconds"
+            f"Timer requested: {hours} hours, "
+            f"{minutes} minutes, {seconds} seconds"
         )
 
-        # -----------------------------------------------------
-        # Open and control actual Windows Clock
-        # -----------------------------------------------------
-
         success = self._create_windows_timer(
-            hours,
-            minutes,
-            seconds
+            hours, minutes, seconds
         )
 
         if success:
-
-            duration_text = self._format_duration(
-                hours,
-                minutes,
-                seconds
-            )
-
-            speak(
-                f"Timer set for {duration_text}"
-            )
-
+            speak(f"Timer set for {self._format_duration(hours, minutes, seconds)}")
         else:
+            speak("I couldn't create or start the timer in Windows Clock.")
 
-            speak(
-                "I couldn't create the timer in Windows Clock."
-            )
-
-    # =========================================================
-    # FORMAT TIMER DURATION
-    # =========================================================
-
-    def _format_duration(
-        self,
-        hours,
-        minutes,
-        seconds
-    ):
-
+    def _format_duration(self, hours, minutes, seconds):
         parts = []
 
-        if hours:
-            if hours == 1:
-                parts.append("1 hour")
-            else:
-                parts.append(f"{hours} hours")
-
-        if minutes:
-            if minutes == 1:
-                parts.append("1 minute")
-            else:
-                parts.append(f"{minutes} minutes")
-
-        if seconds:
-            if seconds == 1:
-                parts.append("1 second")
-            else:
-                parts.append(f"{seconds} seconds")
+        for value, singular, plural in [
+            (hours, "hour", "hours"),
+            (minutes, "minute", "minutes"),
+            (seconds, "second", "seconds"),
+        ]:
+            if value:
+                parts.append(
+                    f"{value} {singular if value == 1 else plural}"
+                )
 
         if len(parts) == 1:
             return parts[0]
-
         if len(parts) == 2:
             return f"{parts[0]} and {parts[1]}"
 
-        return (
-            f"{parts[0]}, "
-            f"{parts[1]} and "
-            f"{parts[2]}"
-        )
+        return f"{parts[0]}, {parts[1]} and {parts[2]}"
 
     # =========================================================
-    # FIND WINDOWS CLOCK
+    # FIND THE INNER WINDOWS CLOCK WINDOW
     # =========================================================
 
     def _find_clock(self):
+        """
+        Return the inner Windows.UI.Core.CoreWindow.
 
+        The outer ApplicationFrameWindow has no timer controls.
+        Our diagnostic found TimerButton, AddTimerButton and
+        TimerViewGrid inside the inner CoreWindow.
+        """
         try:
+            desktop = Desktop(backend="uia")
 
-            windows = Desktop(
-                backend="uia"
-            ).windows(
-                title="Clock"
-            )
-
-            for window in windows:
-
+            for outer in desktop.windows():
                 try:
+                    if outer.window_text().strip().lower() != "clock":
+                        continue
 
-                    if window.exists():
-                        print(
-                            "Windows Clock found."
-                        )
-                        return window
+                    # The actual app content is nested inside
+                    # the outer window.
+                    candidates = outer.descendants(
+                        control_type="Window"
+                    )
+
+                    for candidate in candidates:
+                        try:
+                            if (
+                                candidate.element_info.class_name
+                                == "Windows.UI.Core.CoreWindow"
+                            ):
+                                return candidate
+                        except Exception:
+                            continue
 
                 except Exception:
-                    pass
+                    continue
 
-        except Exception as e:
-
-            print(
-                "Clock search error:",
-                e
-            )
+        except Exception as exc:
+            print("Clock lookup error:", exc)
 
         return None
 
     # =========================================================
-    # OPEN WINDOWS CLOCK
+    # OPEN CLOCK
     # =========================================================
 
     def _open_clock(self):
-
         clock = self._find_clock()
-
         if clock is not None:
             return clock
 
-        print(
-            "Windows Clock is not open."
-        )
-
-        print(
-            "Opening Windows Clock..."
-        )
+        print("Opening Windows Clock...")
 
         try:
-
             subprocess.Popen(
-                [
-                    "explorer.exe",
-                    "shell:AppsFolder\\"
-                    "Microsoft.WindowsAlarms_8wekyb3d8bbwe!"
-                ]
+                ["explorer.exe", "ms-clock:"],
+                shell=False
             )
-
-        except Exception as e:
-
-            print(
-                "Could not launch Clock:",
-                e
-            )
-
+        except Exception as exc:
+            print("Could not launch Clock:", exc)
             return None
 
-        # -----------------------------------------------------
-        # Wait for Clock window
-        # -----------------------------------------------------
-
-        for attempt in range(20):
-
+        # Short wait for the app to create its window.
+        for _ in range(8):
             time.sleep(0.5)
-
             clock = self._find_clock()
-
             if clock is not None:
+                print("Windows Clock detected.")
                 return clock
 
-            print(
-                f"Waiting for Clock "
-                f"({attempt + 1}/20)..."
-            )
+        print("Windows Clock did not expose its content window.")
+        return None
 
-        print(
-            "Windows Clock did not open."
-        )
+    # =========================================================
+    # FIND CONTROL BY AUTOMATION ID
+    # =========================================================
+
+    def _find_control(self, parent, automation_id, control_type=None):
+        try:
+            controls = parent.descendants()
+
+            for control in controls:
+                try:
+                    info = control.element_info
+
+                    if info.automation_id != automation_id:
+                        continue
+
+                    if (
+                        control_type is not None
+                        and info.control_type != control_type
+                    ):
+                        continue
+
+                    return control
+
+                except Exception:
+                    continue
+
+        except Exception as exc:
+            print(f"Control search error ({automation_id}):", exc)
 
         return None
+
+    def _click(self, control):
+        if control is None:
+            return False
+
+        try:
+            control.invoke()
+            return True
+        except Exception:
+            pass
+
+        try:
+            control.click_input()
+            return True
+        except Exception as exc:
+            print("Control click failed:", exc)
+            return False
 
     # =========================================================
     # OPEN TIMER PAGE
     # =========================================================
 
     def _open_timer_page(self, clock):
-
-        print(
-            "Opening Timer..."
+        timer_button = self._find_control(
+            clock, "TimerButton", "ListItem"
         )
-
-        timer_button = None
-
-        # -----------------------------------------------------
-        # STEP 1:
-        # Find Timer navigation button
-        # -----------------------------------------------------
-
-        for attempt in range(15):
-
-            try:
-
-                # Always obtain a fresh Clock wrapper.
-                clock = self._find_clock()
-
-                if clock is None:
-
-                    print(
-                        "Clock window disappeared."
-                    )
-
-                    time.sleep(0.5)
-                    continue
-
-                list_items = clock.descendants(
-                    control_type="ListItem"
-                )
-
-                for item in list_items:
-
-                    try:
-
-                        automation_id = (
-                            item.element_info
-                            .automation_id
-                        )
-
-                        if automation_id == "TimerButton":
-
-                            timer_button = item
-                            break
-
-                    except Exception:
-                        pass
-
-                if timer_button is not None:
-
-                    print(
-                        "Timer button found."
-                    )
-
-                    break
-
-                print(
-                    f"Timer button not found - "
-                    f"retry {attempt + 1}/15"
-                )
-
-            except Exception as e:
-
-                print(
-                    f"Timer search error on "
-                    f"attempt {attempt + 1}:",
-                    e
-                )
-
-            time.sleep(0.5)
-
-        # -----------------------------------------------------
-        # Timer button not found
-        # -----------------------------------------------------
 
         if timer_button is None:
-
-            print(
-                "Timer button could not be found."
-            )
-
+            print("TimerButton not found in the inner Clock window.")
             return False
 
-        # -----------------------------------------------------
-        # STEP 2:
-        # Click Timer navigation
-        # -----------------------------------------------------
-
-        try:
-
-            timer_button.set_focus()
-
-        except Exception:
-            pass
-
-        time.sleep(0.3)
-
-        try:
-
-            print(
-                "Clicking Timer button..."
-            )
-
-            timer_button.click_input()
-
-            print(
-                "Timer button clicked."
-            )
-
-        except Exception as e:
-
-            print(
-                "Timer button click failed:",
-                e
-            )
-
+        if not self._click(timer_button):
             return False
 
-        # -----------------------------------------------------
-        # STEP 3:
-        # Wait for Timer page
-        #
-        # We deliberately scan the LIVE UI tree instead
-        # of relying on a potentially stale Clock wrapper.
-        # -----------------------------------------------------
-
-        print(
-            "Waiting for Timer page to load..."
-        )
-
-        for attempt in range(30):
-
-            time.sleep(0.5)
-
-            try:
-
-                # Get a completely fresh Clock wrapper.
-                clock = self._find_clock()
-
-                if clock is None:
-                    continue
-
-                # Search all current buttons.
-                buttons = clock.descendants(
-                    control_type="Button"
-                )
-
-                for button in buttons:
-
-                    try:
-
-                        automation_id = (
-                            button.element_info
-                            .automation_id
-                        )
-
-                        name = button.window_text()
-
-                        if (
-                            automation_id
-                            == "AddTimerButton"
-                        ):
-
-                            print(
-                                "Timer page loaded."
-                            )
-
-                            print(
-                                "Add Timer button found:",
-                                name,
-                                "| AutomationId:",
-                                automation_id
-                            )
-
-                            return True
-
-                    except Exception:
-                        pass
-
-                # -------------------------------------------------
-                # Periodic diagnostics
-                # -------------------------------------------------
-
-                if attempt in [
-                    4,
-                    9,
-                    14,
-                    19,
-                    24,
-                    29
-                ]:
-
-                    print(
-                        f"Still waiting for Timer page "
-                        f"({attempt + 1}/30)..."
-                    )
-
-                    list_items = clock.descendants(
-                        control_type="ListItem"
-                    )
-
-                    for item in list_items:
-
-                        try:
-
-                            automation_id = (
-                                item.element_info
-                                .automation_id
-                            )
-
-                            if automation_id in [
-                                "TimerButton",
-                                "AlarmButton",
-                                "StopwatchButton"
-                            ]:
-
-                                print(
-                                    "Navigation:",
-                                    item.window_text(),
-                                    "|",
-                                    automation_id
-                                )
-
-                        except Exception:
-                            pass
-
-            except Exception as e:
-
-                print(
-                    "Timer page check error:",
-                    e
-                )
-
-        print(
-            "Timer page did not finish loading."
-        )
-
-        return False
-
-    # =========================================================
-    # CREATE WINDOWS TIMER
-    # =========================================================
-
-    def _create_windows_timer(
-        self,
-        hours,
-        minutes,
-        seconds
-    ):
-
-        # -----------------------------------------------------
-        # Open Clock
-        # -----------------------------------------------------
-
-        clock = self._open_clock()
-
-        if clock is None:
-
-            print(
-                "Could not access Windows Clock."
-            )
-
-            return False
-
-        # -----------------------------------------------------
-        # Open Timer page
-        # -----------------------------------------------------
-
-        if not self._open_timer_page(clock):
-
-            return False
-
-        # -----------------------------------------------------
-        # Refresh Clock wrapper
-        # -----------------------------------------------------
+        time.sleep(0.4)
 
         clock = self._find_clock()
-
         if clock is None:
             return False
 
-        # -----------------------------------------------------
-        # Find Add New Timer button
-        # -----------------------------------------------------
-
-        add_button = None
-
-        try:
-
-            buttons = clock.descendants(
-                control_type="Button"
-            )
-
-            for button in buttons:
-
-                try:
-
-                    automation_id = (
-                        button.element_info
-                        .automation_id
-                    )
-
-                    if automation_id == "AddTimerButton":
-
-                        add_button = button
-                        break
-
-                except Exception:
-                    pass
-
-        except Exception as e:
-
-            print(
-                "Error finding Add Timer button:",
-                e
-            )
+        add_button = self._find_control(
+            clock, "AddTimerButton", "Button"
+        )
 
         if add_button is None:
-
-            print(
-                "Add Timer button not found."
-            )
-
+            print("AddTimerButton not found after opening Timer.")
             return False
 
-        # -----------------------------------------------------
-        # Click Add New Timer
-        # -----------------------------------------------------
-
-        try:
-
-            print(
-                "Clicking Add new timer..."
-            )
-
-            add_button.click_input()
-
-        except Exception as e:
-
-            print(
-                "Add Timer click failed:",
-                e
-            )
-
-            return False
-
-        # -----------------------------------------------------
-        # Wait for timer dialog
-        # -----------------------------------------------------
-
-        dialog = None
-
-        print(
-            "Waiting for Add New Timer dialog..."
-        )
-
-        for attempt in range(20):
-
-            time.sleep(0.3)
-
-            try:
-
-                windows = Desktop(
-                    backend="uia"
-                ).windows(
-                    title="Popup"
-                )
-
-                for window in windows:
-
-                    try:
-
-                        if window.exists():
-
-                            popup_text = (
-                                window.window_text()
-                            )
-
-                            if (
-                                "Popup"
-                                in popup_text
-                                or popup_text == ""
-                            ):
-
-                                dialog = window
-                                break
-
-                    except Exception:
-                        pass
-
-                if dialog is not None:
-                    break
-
-            except Exception:
-                pass
-
-        if dialog is None:
-
-            print(
-                "Add New Timer dialog not found."
-            )
-
-            return False
-
-        print(
-            "Add New Timer dialog found."
-        )
-
-        # -----------------------------------------------------
-        # Set duration
-        # -----------------------------------------------------
-
-        if not self._set_timer_duration(
-            dialog,
-            hours,
-            minutes,
-            seconds
-        ):
-
-            return False
-
-        # -----------------------------------------------------
-        # Save timer
-        # -----------------------------------------------------
-
-        if not self._save_timer(dialog):
-
-            return False
-
-        # -----------------------------------------------------
-        # Give Clock time to update
-        # -----------------------------------------------------
-
-        time.sleep(1)
-
-        # -----------------------------------------------------
-        # IMPORTANT:
-        # Refresh Clock wrapper after saving.
-        # -----------------------------------------------------
-
-        clock = self._find_clock()
-
-        if clock is None:
-
-            print(
-                "Clock disappeared after saving timer."
-            )
-
-            return False
-
-        # -----------------------------------------------------
-        # Find newly created timer
-        # -----------------------------------------------------
-
-        timer_card = self._find_new_timer(
-            clock,
-            hours,
-            minutes,
-            seconds
-        )
-
-        if timer_card is None:
-
-            print(
-                "New timer could not be found."
-            )
-
-            return False
-
-        # -----------------------------------------------------
-        # Start timer
-        # -----------------------------------------------------
-
-        if not self._start_timer(
-            timer_card
-        ):
-
-            return False
-
+        print("Timer page opened.")
         return True
 
     # =========================================================
-    # SET TIMER DURATION
+    # CREATE AND START TIMER
     # =========================================================
 
-    def _set_timer_duration(
-        self,
-        dialog,
-        hours,
-        minutes,
-        seconds
-    ):
+    def _create_windows_timer(self, hours, minutes, seconds):
+        clock = self._open_clock()
+        if clock is None:
+            return False
 
-        print(
-            "Setting timer duration..."
+        if not self._open_timer_page(clock):
+            return False
+
+        clock = self._find_clock()
+        if clock is None:
+            return False
+
+        add_button = self._find_control(
+            clock, "AddTimerButton", "Button"
         )
 
-        try:
-
-            duration_picker = None
-
-            customs = dialog.descendants(
-                control_type="Custom"
-            )
-
-            for custom in customs:
-
-                try:
-
-                    automation_id = (
-                        custom.element_info
-                        .automation_id
-                    )
-
-                    if automation_id == "DurationPicker":
-
-                        duration_picker = custom
-                        break
-
-                except Exception:
-                    pass
-
-            if duration_picker is None:
-
-                print(
-                    "Duration picker not found."
-                )
-
-                return False
-
-            # -------------------------------------------------
-            # Set hours
-            # -------------------------------------------------
-
-            if not self._set_picker_value(
-                duration_picker,
-                "hours",
-                hours
-            ):
-
-                return False
-
-            # -------------------------------------------------
-            # Set minutes
-            # -------------------------------------------------
-
-            if not self._set_picker_value(
-                duration_picker,
-                "minutes",
-                minutes
-            ):
-
-                return False
-
-            # -------------------------------------------------
-            # Set seconds
-            # -------------------------------------------------
-
-            if not self._set_picker_value(
-                duration_picker,
-                "seconds",
-                seconds
-            ):
-
-                return False
-
-            print(
-                "Timer duration set successfully."
-            )
-
-            return True
-
-        except Exception as e:
-
-            print(
-                "Duration setting error:",
-                e
-            )
-
+        if not self._click(add_button):
+            print("Could not click Add new timer.")
             return False
 
-    # =========================================================
-    # SET INDIVIDUAL PICKER
-    # =========================================================
+        # The duration editor is a popup, not a child of the
+        # main Clock content window.
+        time.sleep(0.4)
+        dialog = self._find_timer_dialog()
 
-    def _set_picker_value(
-        self,
-        duration_picker,
-        unit_name,
-        target_value
-    ):
-
-        if target_value <= 0:
-            return True
-
-        try:
-
-            unit_control = None
-
-            customs = duration_picker.descendants(
-                control_type="Custom"
-            )
-
-            for custom in customs:
-
-                try:
-
-                    name = (
-                        custom.window_text()
-                        .strip()
-                        .lower()
-                    )
-
-                    if name == unit_name:
-
-                        unit_control = custom
-                        break
-
-                except Exception:
-                    pass
-
-            if unit_control is None:
-
-                print(
-                    f"{unit_name} picker not found."
-                )
-
-                return False
-
-            buttons = unit_control.descendants(
-                control_type="Button"
-            )
-
-            if len(buttons) < 1:
-
-                print(
-                    f"No buttons found for "
-                    f"{unit_name} picker."
-                )
-
-                return False
-
-            # -------------------------------------------------
-            # Based on the discovered Windows Clock UI:
-            #
-            # Button 0 = Increase
-            # Button 1 = Decrease
-            # -------------------------------------------------
-
-            increase_button = buttons[0]
-
-            print(
-                f"Setting {unit_name}: "
-                f"{target_value}"
-            )
-
-            for _ in range(target_value):
-
-                try:
-
-                    increase_button.click_input()
-
-                except Exception:
-
-                    try:
-                        increase_button.invoke()
-
-                    except Exception as e:
-
-                        print(
-                            f"Could not increase "
-                            f"{unit_name}:",
-                            e
-                        )
-
-                        return False
-
-                time.sleep(0.05)
-
-            return True
-
-        except Exception as e:
-
-            print(
-                f"Picker error for {unit_name}:",
-                e
-            )
-
+        if dialog is None:
+            print("Timer duration dialog was not found.")
             return False
+
+        if not self._set_timer_duration(
+            dialog, hours, minutes, seconds
+        ):
+            return False
+
+        if not self._save_timer(dialog):
+            return False
+
+        # Reacquire the inner window after the dialog closes.
+        time.sleep(0.5)
+        clock = self._find_clock()
+
+        if clock is None:
+            return False
+
+        timer_card = self._find_new_timer(
+            clock, hours, minutes, seconds
+        )
+
+        if timer_card is None:
+            print("Could not identify the newly created timer.")
+            return False
+
+        return self._start_timer(timer_card)
+
+    # =========================================================
+    # FIND TIMER DIALOG
+    # =========================================================
+
+    def _find_timer_dialog(self):
+        desktop = Desktop(backend="uia")
+
+        # Prefer a popup that actually contains DurationPicker.
+        for window in desktop.windows():
+            try:
+                if self._find_control(
+                    window, "DurationPicker", "Custom"
+                ) is not None:
+                    return window
+            except Exception:
+                continue
+
+        # Some Clock versions expose the editor under PopupHost.
+        for window in desktop.windows():
+            try:
+                if "popup" in window.window_text().lower():
+                    if self._find_control(
+                        window, "DurationPicker", "Custom"
+                    ) is not None:
+                        return window
+            except Exception:
+                continue
+
+        return None
+
+    # =========================================================
+    # SET DURATION
+    # =========================================================
+
+    def _set_timer_duration(self, dialog, hours, minutes, seconds):
+        picker = self._find_control(
+            dialog, "DurationPicker", "Custom"
+        )
+
+        if picker is None:
+            print("DurationPicker not found.")
+            return False
+
+        for unit, value in [
+            ("hours", hours),
+            ("minutes", minutes),
+            ("seconds", seconds),
+        ]:
+            if not self._set_picker_value(picker, unit, value):
+                return False
+
+        print("Timer duration configured.")
+        return True
+
+    def _set_picker_value(self, picker, unit_name, target_value):
+        if target_value == 0:
+            return True
+
+        unit_control = None
+
+        for control in picker.descendants(control_type="Custom"):
+            try:
+                if (
+                    control.window_text().strip().lower()
+                    == unit_name
+                ):
+                    unit_control = control
+                    break
+            except Exception:
+                continue
+
+        if unit_control is None:
+            print(f"{unit_name} picker not found.")
+            return False
+
+        buttons = unit_control.descendants(control_type="Button")
+
+        if not buttons:
+            print(f"No buttons found for {unit_name}.")
+            return False
+
+        # Previously inspected Clock UI: first button increases.
+        increase_button = buttons[0]
+
+        for _ in range(target_value):
+            if not self._click(increase_button):
+                print(f"Could not increase {unit_name}.")
+                return False
+
+        return True
 
     # =========================================================
     # SAVE TIMER
     # =========================================================
 
     def _save_timer(self, dialog):
-
-        print(
-            "Saving timer..."
+        save_button = self._find_control(
+            dialog, "PrimaryButton", "Button"
         )
 
-        try:
-
-            buttons = dialog.descendants(
-                control_type="Button"
-            )
-
-            save_button = None
-
-            for button in buttons:
-
+        if save_button is None:
+            for button in dialog.descendants(control_type="Button"):
                 try:
-
-                    automation_id = (
-                        button.element_info
-                        .automation_id
-                    )
-
-                    name = (
-                        button.window_text()
-                        .strip()
-                        .lower()
-                    )
-
-                    if (
-                        automation_id
-                        == "PrimaryButton"
-                        or name == "save"
-                    ):
-
+                    if button.window_text().strip().lower() == "save":
                         save_button = button
                         break
-
                 except Exception:
-                    pass
+                    continue
 
-            if save_button is None:
-
-                print(
-                    "Save button not found."
-                )
-
-                return False
-
-            try:
-
-                save_button.invoke()
-
-                print(
-                    "Save button invoked."
-                )
-
-            except Exception:
-
-                save_button.click_input()
-
-                print(
-                    "Save button clicked."
-                )
-
-            time.sleep(1)
-
-            return True
-
-        except Exception as e:
-
-            print(
-                "Save timer error:",
-                e
-            )
-
+        if save_button is None:
+            print("Save button not found.")
             return False
 
+        if not self._click(save_button):
+            print("Could not save timer.")
+            return False
+
+        print("Timer saved.")
+        return True
+
     # =========================================================
-    # FIND NEW TIMER
+    # FIND THE NEW TIMER CARD
     # =========================================================
 
-    def _find_new_timer(
-        self,
-        clock,
-        hours,
-        minutes,
-        seconds
-    ):
-
-        print(
-            "Finding newly created timer..."
-        )
-
-        # -----------------------------------------------------
-        # Expected duration text
-        # -----------------------------------------------------
-
+    def _find_new_timer(self, clock, hours, minutes, seconds):
         expected_parts = []
 
         if hours:
             expected_parts.append(
-                f"{hours} hour"
+                f"{hours} hour" + ("s" if hours != 1 else "")
             )
-
         if minutes:
             expected_parts.append(
-                f"{minutes} minute"
+                f"{minutes} minute" + ("s" if minutes != 1 else "")
             )
-
         if seconds:
             expected_parts.append(
-                f"{seconds} second"
+                f"{seconds} second" + ("s" if seconds != 1 else "")
             )
 
-        expected_text = " ".join(
-            expected_parts
-        ).lower()
+        expected_text = " ".join(expected_parts).lower()
 
-        # -----------------------------------------------------
-        # Give Clock time to update UI
-        # -----------------------------------------------------
+        cards = clock.descendants(control_type="DataItem")
 
-        for attempt in range(15):
+        matches = []
 
-            time.sleep(0.5)
-
+        for card in cards:
             try:
-
-                clock = self._find_clock()
-
-                if clock is None:
+                if card.element_info.automation_id != "TimerViewGrid":
                     continue
 
-                data_items = clock.descendants(
-                    control_type="DataItem"
-                )
+                name = card.window_text().strip().lower()
 
-                matching_cards = []
+                if (
+                    "not started" in name
+                    and expected_text in name
+                ):
+                    matches.append(card)
 
-                for item in data_items:
+            except Exception:
+                continue
 
-                    try:
-
-                        name = (
-                            item.window_text()
-                            .strip()
-                            .lower()
-                        )
-
-                        automation_id = (
-                            item.element_info
-                            .automation_id
-                        )
-
-                        if automation_id != "TimerViewGrid":
-                            continue
-
-                        # -------------------------------------------------
-                        # Look for "Not Started" and duration.
-                        # -------------------------------------------------
-
-                        if (
-                            "not started" in name
-                            and expected_text in name
-                        ):
-
-                            matching_cards.append(
-                                item
-                            )
-
-                            print(
-                                "Matching timer found:",
-                                item.window_text()
-                            )
-
-                    except Exception:
-                        pass
-
-                if matching_cards:
-
-                    # Use the last matching timer.
-                    # This is normally the newly-created timer.
-                    timer_card = matching_cards[-1]
-
-                    print(
-                        "New timer selected."
-                    )
-
-                    return timer_card
-
-            except Exception as e:
-
-                print(
-                    "Timer search error:",
-                    e
-                )
-
-        print(
-            "Could not find the newly created timer."
-        )
+        if matches:
+            print("New timer card found:", matches[-1].window_text())
+            return matches[-1]
 
         return None
 
@@ -1277,360 +556,65 @@ class TimeSkill(BaseSkill):
     # =========================================================
 
     def _start_timer(self, timer_card):
-
-        print(
-            "Finding Start button..."
+        start_button = self._find_control(
+            timer_card, "TimerPlayPauseButton", "Button"
         )
 
-        try:
-
-            # -------------------------------------------------
-            # IMPORTANT:
-            # Get a fresh wrapper before clicking.
-            # -------------------------------------------------
-
-            clock = self._find_clock()
-
-            if clock is not None:
-
-                # Try to find the same timer again.
-                fresh_cards = clock.descendants(
-                    control_type="DataItem"
-                )
-
-                for card in fresh_cards:
-
-                    try:
-
-                        automation_id = (
-                            card.element_info
-                            .automation_id
-                        )
-
-                        if automation_id != "TimerViewGrid":
-                            continue
-
-                        name = (
-                            card.window_text()
-                            .strip()
-                            .lower()
-                        )
-
-                        old_name = (
-                            timer_card.window_text()
-                            .strip()
-                            .lower()
-                        )
-
-                        # Match using timer name/duration.
-                        if (
-                            name == old_name
-                            or (
-                                "not started" in name
-                                and "timer" in name
-                            )
-                        ):
-
-                            if name == old_name:
-                                timer_card = card
-                                break
-
-                    except Exception:
-                        pass
-
-            # -------------------------------------------------
-            # Find TimerPlayPauseButton
-            # -------------------------------------------------
-
-            buttons = timer_card.descendants(
-                control_type="Button"
-            )
-
-            start_button = None
-
-            for button in buttons:
-
-                try:
-
-                    automation_id = (
-                        button.element_info
-                        .automation_id
-                    )
-
-                    print(
-                        "Button:",
-                        button.window_text(),
-                        "| AutomationId:",
-                        automation_id
-                    )
-
-                    if (
-                        automation_id
-                        == "TimerPlayPauseButton"
-                    ):
-
-                        start_button = button
-                        break
-
-                except Exception:
-                    pass
-
-            if start_button is None:
-
-                print(
-                    "Timer Start button not found."
-                )
-
-                return False
-
-            # -------------------------------------------------
-            # Focus
-            # -------------------------------------------------
-
-            try:
-                start_button.set_focus()
-            except Exception:
-                pass
-
-            time.sleep(0.3)
-
-            # -------------------------------------------------
-            # First attempt:
-            # UI Automation Invoke
-            # -------------------------------------------------
-
-            print(
-                "Trying UI Automation invoke..."
-            )
-
-            try:
-
-                start_button.invoke()
-
-                print(
-                    "Invoke completed."
-                )
-
-            except Exception as e:
-
-                print(
-                    "Invoke failed:",
-                    e
-                )
-
-            time.sleep(1)
-
-            # -------------------------------------------------
-            # Check timer status
-            # -------------------------------------------------
-
-            if self._timer_is_running(
-                timer_card
-            ):
-
-                print(
-                    "Timer confirmed RUNNING."
-                )
-
-                return True
-
-            # -------------------------------------------------
-            # Second attempt:
-            # Mouse click
-            # -------------------------------------------------
-
-            print(
-                "Timer did not start after invoke."
-            )
-
-            print(
-                "Trying mouse click..."
-            )
-
-            try:
-
-                start_button.click_input(
-                    button="left",
-                    double=False
-                )
-
-            except Exception as e:
-
-                print(
-                    "Mouse click failed:",
-                    e
-                )
-
-            time.sleep(1)
-
-            # -------------------------------------------------
-            # Check again
-            # -------------------------------------------------
-
-            if self._timer_is_running(
-                timer_card
-            ):
-
-                print(
-                    "Timer confirmed RUNNING."
-                )
-
-                return True
-
-            # -------------------------------------------------
-            # Third attempt:
-            # Refresh UI and try fresh button
-            # -------------------------------------------------
-
-            print(
-                "Refreshing timer UI..."
-            )
-
-            clock = self._find_clock()
-
-            if clock is not None:
-
-                data_items = clock.descendants(
-                    control_type="DataItem"
-                )
-
-                for card in data_items:
-
-                    try:
-
-                        automation_id = (
-                            card.element_info
-                            .automation_id
-                        )
-
-                        if automation_id != "TimerViewGrid":
-                            continue
-
-                        name = (
-                            card.window_text()
-                            .strip()
-                            .lower()
-                        )
-
-                        if "not started" in name:
-
-                            buttons = card.descendants(
-                                control_type="Button"
-                            )
-
-                            for button in buttons:
-
-                                try:
-
-                                    automation_id = (
-                                        button.element_info
-                                        .automation_id
-                                    )
-
-                                    if (
-                                        automation_id
-                                        == "TimerPlayPauseButton"
-                                    ):
-
-                                        print(
-                                            "Found fresh "
-                                            "Start button."
-                                        )
-
-                                        try:
-                                            button.invoke()
-                                        except Exception:
-                                            button.click_input()
-
-                                        time.sleep(1)
-
-                                        if self._timer_is_running(
-                                            card
-                                        ):
-
-                                            print(
-                                                "Timer confirmed "
-                                                "RUNNING."
-                                            )
-
-                                            return True
-
-                                except Exception:
-                                    pass
-
-                    except Exception:
-                        pass
-
-            print(
-                "Timer was created, but Windows Clock "
-                "did not confirm that it started."
-            )
-
+        if start_button is None:
+            print("TimerPlayPauseButton not found.")
             return False
 
-        except Exception as e:
+        try:
+            button_name = start_button.window_text().strip().lower()
+        except Exception:
+            button_name = ""
 
-            print(
-                "Start timer error:",
-                e
-            )
+        # Avoid toggling an already-running timer off.
+        if "pause" in button_name:
+            print("Timer is already running.")
+            return True
 
+        if not self._click(start_button):
+            print("Could not start timer.")
             return False
 
-    # =========================================================
-    # CHECK WHETHER TIMER IS RUNNING
-    # =========================================================
+        time.sleep(0.3)
 
-    def _timer_is_running(
-        self,
-        timer_card
-    ):
+        # Check the actual button state once.
+        clock = self._find_clock()
+        if clock is not None:
+            cards = clock.descendants(control_type="DataItem")
 
-        try:
-
-            buttons = timer_card.descendants(
-                control_type="Button"
-            )
-
-            for button in buttons:
-
+            for card in cards:
                 try:
+                    if card.element_info.automation_id != "TimerViewGrid":
+                        continue
 
-                    automation_id = (
-                        button.element_info
-                        .automation_id
-                    )
+                    name = card.window_text().strip().lower()
 
-                    if (
-                        automation_id
-                        != "TimerPlayPauseButton"
+                    # Identify the same duration card.
+                    if not any(
+                        part in name
+                        for part in ["not started", "running"]
                     ):
                         continue
 
-                    name = (
-                        button.window_text()
-                        .strip()
-                        .lower()
+                    button = self._find_control(
+                        card, "TimerPlayPauseButton", "Button"
                     )
 
-                    print(
-                        "Current timer button:",
-                        button.window_text()
-                    )
+                    if button is not None:
+                        state = button.window_text().strip().lower()
 
-                    # Windows Clock changes the button
-                    # from Start to Pause when running.
-                    if "pause" in name:
-                        return True
+                        if "pause" in state:
+                            print("Timer started successfully.")
+                            return True
 
                 except Exception:
-                    pass
+                    continue
 
-        except Exception as e:
-
-            print(
-                "Timer status error:",
-                e
-            )
-
-        return False
+        # Clicking the Start button is the primary action.
+        # If the UI does not expose the changed label immediately,
+        # do not click again and accidentally toggle the timer.
+        print("Start command sent; running state could not be confirmed.")
+        return True

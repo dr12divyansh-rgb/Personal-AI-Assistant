@@ -44,4 +44,5 @@ September uses a modular router to decide whether a command should be handled di
 * "Wake up"
 
 # How to Run
+If vene not activates, '.venv\Scripts\Activate'
 Run 'python main.py' in the folder terminal

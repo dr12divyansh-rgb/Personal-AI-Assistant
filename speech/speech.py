@@ -1,3 +1,4 @@
+
 import time
 import threading
 import speech_recognition as sr
@@ -11,28 +12,31 @@ import json
 
 recognizer = sr.Recognizer()
 
+# Microphone calibration state
+microphone_calibrated = False
+
 
 # =========================================================
 # SPEECH DETECTION SETTINGS
 # =========================================================
 
-# Allows natural pauses while speaking.
-# 5 seconds gives enough time to complete a full sentence.
-recognizer.pause_threshold = 3.0
+recognizer.pause_threshold = 4.0
+recognizer.phrase_threshold = 0.3
+recognizer.non_speaking_duration = 0.5
 
-# Detect speech reasonably quickly.
-recognizer.phrase_threshold = 0.2
+# Disable continuous automatic threshold adjustment.
+# This prevents Spotify music from increasing the
+# microphone threshold while September is in music mode.
+recognizer.dynamic_energy_threshold = False
 
-# Silence required before speech is considered started.
-recognizer.non_speaking_duration = 0.3
+# Initial value; calibration will determine the actual value.
+recognizer.energy_threshold = 300
 
 
 # =========================================================
 # TEXT TO SPEECH
 # =========================================================
 
-# Prevent two background tasks from speaking at the
-# exact same time.
 tts_lock = threading.Lock()
 
 
@@ -42,20 +46,13 @@ def speak(text):
 
         text = str(text)
 
-        print(
-            "Assistant:",
-            text
-        )
+        print("Assistant:", text)
 
-        # Create a fresh engine just like the original
-        # working version.
         with tts_lock:
 
             engine = pyttsx3.init()
 
-            voices = engine.getProperty(
-                "voices"
-            )
+            voices = engine.getProperty("voices")
 
             if len(voices) > 1:
 
@@ -64,25 +61,15 @@ def speak(text):
                     voices[1].id
                 )
 
-            engine.setProperty(
-                "rate",
-                170
-            )
+            engine.setProperty("rate", 170)
 
-            engine.say(
-                text
-            )
-
+            engine.say(text)
             engine.runAndWait()
-
             engine.stop()
 
     except Exception as e:
 
-        print(
-            "TTS error:",
-            e
-        )
+        print("TTS error:", e)
 
 
 # =========================================================
@@ -91,140 +78,145 @@ def speak(text):
 
 def take_command(silent=False):
 
-    with sr.Microphone() as source:
+    global microphone_calibrated
 
-        print(
-            "\nListening..."
-        )
+    try:
 
-        # Short microphone calibration.
-        recognizer.adjust_for_ambient_noise(
-            source,
-            duration=0.3
-        )
+        with sr.Microphone() as source:
 
-        try:
+            print("\nListening...")
 
-            # -------------------------------------------------
+            # ---------------------------------------------
+            # CALIBRATE ONLY ONCE
+            # ---------------------------------------------
+
+            if not microphone_calibrated:
+
+                print(
+                    "Calibrating microphone. "
+                    "Please remain quiet..."
+                )
+
+                recognizer.adjust_for_ambient_noise(
+                    source,
+                    duration=1.0
+                )
+
+                microphone_calibrated = True
+
+                print(
+                    "Microphone calibrated. Energy threshold:",
+                    recognizer.energy_threshold
+                )
+
+            # ---------------------------------------------
             # LISTEN
-            # -------------------------------------------------
+            # ---------------------------------------------
+
+            print("Speak your command...")
 
             listen_start = time.time()
 
             audio = recognizer.listen(
                 source,
-                timeout=5
+                timeout=8
             )
 
             listening_time = (
-                time.time()
-                - listen_start
+                time.time() - listen_start
             )
 
             print(
-                f"Listening time: "
-                f"{listening_time:.2f} seconds"
+                f"Listening time: {listening_time:.2f} seconds"
             )
 
-            # -------------------------------------------------
+            # ---------------------------------------------
             # RECOGNIZE
-            # -------------------------------------------------
+            # ---------------------------------------------
 
-            print(
-                "Recognizing..."
-            )
+            print("Recognizing...")
 
             recognize_start = time.time()
 
             query = recognizer.recognize_google(
                 audio,
-                language="en-in"
+                language="en-IN"
             )
 
             recognition_time = (
-                time.time()
-                - recognize_start
+                time.time() - recognize_start
             )
 
             print(
-                f"Recognition time: "
-                f"{recognition_time:.2f} seconds"
+                f"Recognition time: {recognition_time:.2f} seconds"
             )
 
-            print(
-                "You said:",
-                query
+            print("You said:", query)
+
+            return query.lower().strip()
+
+    # =====================================================
+    # NO SPEECH
+    # =====================================================
+
+    except sr.WaitTimeoutError:
+
+        return ""
+
+    # =====================================================
+    # SPEECH NOT UNDERSTOOD
+    # =====================================================
+
+    except sr.UnknownValueError:
+
+        if not silent:
+
+            speak(
+                "Sorry, I didn't catch that."
             )
 
-            return query.lower()
+        return ""
 
-        # -----------------------------------------------------
-        # NO SPEECH
-        # -----------------------------------------------------
+    # =====================================================
+    # NETWORK ERROR
+    # =====================================================
 
-        except sr.WaitTimeoutError:
+    except sr.RequestError as e:
 
-            return ""
+        print("Speech recognition error:", e)
 
-        # -----------------------------------------------------
-        # SPEECH NOT UNDERSTOOD
-        # -----------------------------------------------------
+        if not silent:
 
-        except sr.UnknownValueError:
+            speak("Network error.")
 
-            if not silent:
+        return ""
 
-                speak(
-                    "Sorry, I didn't catch that."
-                )
+    # =====================================================
+    # JSON ERROR
+    # =====================================================
 
-            return ""
+    except json.JSONDecodeError:
 
-        # -----------------------------------------------------
-        # NETWORK ERROR
-        # -----------------------------------------------------
+        if not silent:
 
-        except sr.RequestError:
-
-            if not silent:
-
-                speak(
-                    "Network error"
-                )
-
-            return ""
-
-        # -----------------------------------------------------
-        # JSON ERROR
-        # -----------------------------------------------------
-
-        except json.JSONDecodeError:
-
-            if not silent:
-
-                speak(
-                    "I couldn't process that. "
-                    "Please try again."
-                )
-
-            return ""
-
-        # -----------------------------------------------------
-        # OTHER ERROR
-        # -----------------------------------------------------
-
-        except Exception as e:
-
-            print(
-                "Speech error:",
-                e
+            speak(
+                "I couldn't process that. Please try again."
             )
 
-            if not silent:
+        return ""
 
-                speak(
-                    "Something went wrong "
-                    "while listening."
-                )
+    # =====================================================
+    # OTHER ERROR
+    # =====================================================
 
-            return ""
+    except Exception as e:
+
+        print("Speech error:", e)
+
+        if not silent:
+
+            speak(
+                "Something went wrong while listening."
+            )
+
+        return ""

@@ -1,5 +1,4 @@
-import time
-import webbrowser
+import re
 import spotipy
 
 from spotipy.oauth2 import SpotifyOAuth
@@ -11,7 +10,7 @@ from speech.speech import speak
 from config.config import (
     SPOTIFY_CLIENT_ID,
     SPOTIFY_CLIENT_SECRET,
-    SPOTIFY_REDIRECT_URI
+    SPOTIFY_REDIRECT_URI,
 )
 
 
@@ -21,724 +20,1003 @@ class MusicSkill(BaseSkill):
 
         self.context = context
 
-        # =================================================
-        # SPOTIFY USER AUTHENTICATION
-        # =================================================
-
         self.sp = spotipy.Spotify(
-
             auth_manager=SpotifyOAuth(
-
                 client_id=SPOTIFY_CLIENT_ID,
                 client_secret=SPOTIFY_CLIENT_SECRET,
                 redirect_uri=SPOTIFY_REDIRECT_URI,
-
                 scope=(
+                    "user-read-playback-state "
                     "user-modify-playback-state "
-                    "user-read-playback-state"
-                )
-            )
+                    "user-read-currently-playing"
+                ),
+                open_browser=True,
+                cache_path=".cache",
+            ),
+            requests_timeout=10,
+            retries=0,
         )
 
     # =====================================================
-    # CAN HANDLE
+    # COMMAND DETECTION
     # =====================================================
 
     def can_handle(self, query):
 
         query = query.lower().strip()
 
-        # Let SystemSkill handle:
-        #
-        # Open Spotify
-        # Close Spotify
-        # Exit Spotify
-        # Quit Spotify
-
-        if "spotify" in query:
-
-            app_commands = [
-                "open",
-                "close",
-                "exit",
-                "quit"
-            ]
-
-            if any(
-                command in query
-                for command in app_commands
-            ):
-
-                return False
-
-        # Music-related commands
-        keywords = [
-            "play",
-            "music",
-            "song"
+        music_commands = [
+            "play ",
+            "play music",
+            "pause",
+            "resume",
+            "stop music",
+            "stop song",
+            "next",
+            "skip song",
+            "previous",
+            "play it again",
+            "volume up",
+            "volume down",
+            "set volume",
+            "increase volume",
+            "decrease volume",
+            "what is playing",
+            "what's playing",
+            "currently playing",
         ]
 
         return any(
-            word in query
-            for word in keywords
+            command in query
+            for command in music_commands
         )
 
     # =====================================================
-    # FIND SPOTIFY DEVICE
-    # =====================================================
-
-    def _get_device(self):
-
-        print(
-            "\nChecking for Spotify device..."
-        )
-
-        # Spotify can take some time to become
-        # available after opening the application.
-
-        for attempt in range(15):
-
-            try:
-
-                devices = self.sp.devices()["devices"]
-
-                print(
-                    f"Spotify device check "
-                    f"{attempt + 1}/15"
-                )
-
-                if devices:
-
-                    # -------------------------------------
-                    # Display devices
-                    # -------------------------------------
-
-                    for device in devices:
-
-                        print(
-                            f"  Device: "
-                            f"{device['name']} | "
-                            f"Type: "
-                            f"{device['type']} | "
-                            f"Active: "
-                            f"{device['is_active']} | "
-                            f"Restricted: "
-                            f"{device['is_restricted']}"
-                        )
-
-                    # -------------------------------------
-                    # Prefer active + unrestricted device
-                    # -------------------------------------
-
-                    for device in devices:
-
-                        if (
-                            device["is_active"]
-                            and not device["is_restricted"]
-                        ):
-
-                            print(
-                                "Using active device:",
-                                device["name"]
-                            )
-
-                            return device
-
-                    # -------------------------------------
-                    # If no active device, use any
-                    # unrestricted device
-                    # -------------------------------------
-
-                    for device in devices:
-
-                        if not device["is_restricted"]:
-
-                            print(
-                                "Using available device:",
-                                device["name"]
-                            )
-
-                            return device
-
-            except Exception as e:
-
-                print(
-                    "Spotify device error:",
-                    e
-                )
-
-            # Wait before checking again
-            time.sleep(1)
-
-        return None
-
-    # =====================================================
-    # SEARCH FOR TRACK
-    # =====================================================
-
-    def _search_track(self, song):
-
-        try:
-
-            print(
-                "\nSearching Spotify for:",
-                song
-            )
-
-            # Search for multiple results.
-            # This prevents Spotify's first result
-            # from automatically being selected.
-
-            results = self.sp.search(
-
-                q=song,
-
-                type="track",
-
-                limit=10
-            )
-
-            tracks = results[
-                "tracks"
-            ][
-                "items"
-            ]
-
-            if not tracks:
-
-                return None
-
-            # =================================================
-            # NORMALIZE SEARCH TEXT
-            # =================================================
-
-            search_text = song.lower().strip()
-
-            # Remove unnecessary phrases
-
-            search_text = search_text.replace(
-                "the song",
-                ""
-            )
-
-            search_text = search_text.replace(
-                "song",
-                ""
-            )
-
-            search_text = search_text.strip()
-
-            # =================================================
-            # EXACT TITLE MATCH
-            # =================================================
-
-            for track in tracks:
-
-                title = track[
-                    "name"
-                ].lower().strip()
-
-                if title == search_text:
-
-                    print(
-                        "Exact title match found:",
-                        track["name"]
-                    )
-
-                    return track
-
-            # =================================================
-            # TITLE STARTS WITH SEARCH
-            # =================================================
-
-            for track in tracks:
-
-                title = track[
-                    "name"
-                ].lower().strip()
-
-                if title.startswith(
-                    search_text
-                ):
-
-                    print(
-                        "Title starts with search:",
-                        track["name"]
-                    )
-
-                    return track
-
-            # =================================================
-            # SEARCH TERM EXISTS IN TITLE
-            # =================================================
-
-            for track in tracks:
-
-                title = track[
-                    "name"
-                ].lower().strip()
-
-                if search_text in title:
-
-                    print(
-                        "Search term found in title:",
-                        track["name"]
-                    )
-
-                    return track
-
-            # =================================================
-            # TITLE EXISTS IN SEARCH TERM
-            # =================================================
-
-            for track in tracks:
-
-                title = track[
-                    "name"
-                ].lower().strip()
-
-                if title in search_text:
-
-                    print(
-                        "Title found in search text:",
-                        track["name"]
-                    )
-
-                    return track
-
-            # =================================================
-            # FALLBACK
-            # =================================================
-
-            print(
-                "No strong title match found."
-            )
-
-            print(
-                "Using Spotify's first result:",
-                tracks[0]["name"]
-            )
-
-            return tracks[0]
-
-        except Exception as e:
-
-            print(
-                "Spotify Search Error:",
-                e
-            )
-
-            return None
-
-    # =====================================================
-    # VERIFY CURRENT PLAYBACK
-    # =====================================================
-
-    def _verify_playback(self, expected_uri):
-
-        try:
-
-            current = self.sp.current_playback()
-
-            if not current:
-
-                return None
-
-            item = current.get(
-                "item"
-            )
-
-            if not item:
-
-                return None
-
-            current_uri = item.get(
-                "uri"
-            )
-
-            current_song = item.get(
-                "name",
-                "Unknown"
-            )
-
-            current_artist = "Unknown"
-
-            artists = item.get(
-                "artists",
-                []
-            )
-
-            if artists:
-
-                current_artist = artists[0].get(
-                    "name",
-                    "Unknown"
-                )
-
-            print(
-                "\nCurrent Spotify playback:"
-            )
-
-            print(
-                "Song:",
-                current_song
-            )
-
-            print(
-                "Artist:",
-                current_artist
-            )
-
-            print(
-                "URI:",
-                current_uri
-            )
-
-            # Check whether Spotify is playing
-            # the exact requested track.
-
-            if current_uri == expected_uri:
-
-                return True
-
-            return False
-
-        except Exception as e:
-
-            print(
-                "Playback verification error:",
-                e
-            )
-
-            return None
-
-    # =====================================================
-    # HANDLE MUSIC COMMAND
+    # MAIN HANDLER
     # =====================================================
 
     def handle(self, query):
 
         query = query.lower().strip()
 
-        # =================================================
-        # PLAY PREVIOUS SONG
-        # =================================================
+        try:
 
-        if "play it again" in query:
+            # ---------------------------------------------
+            # PAUSE
+            # ---------------------------------------------
 
-            last_song = self.context.get(
-                "last_song"
-            )
+            if any(
+                phrase in query
+                for phrase in (
+                    "pause",
+                    "pause music",
+                    "pause song",
+                )
+            ):
 
-            if last_song:
+                self._pause()
+                return
 
-                song = last_song
+            # ---------------------------------------------
+            # RESUME
+            # ---------------------------------------------
 
-            else:
+            if any(
+                phrase in query
+                for phrase in (
+                    "resume",
+                    "resume music",
+                    "resume song",
+                )
+            ):
+
+                self._resume()
+                return
+
+            # ---------------------------------------------
+            # STOP MUSIC
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "stop music",
+                    "stop song",
+                    "stop the music",
+                    "stop the song",
+                )
+            ):
+
+                self._pause()
+                return
+
+            # ---------------------------------------------
+            # NEXT TRACK
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "next",
+                    "next song",
+                    "skip song",
+                    "skip this",
+                )
+            ):
+
+                self._next_track()
+                return
+
+            # ---------------------------------------------
+            # PREVIOUS TRACK
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "previous",
+                    "previous song",
+                    "previous track",
+                    "play previous",
+                    "go back",
+                )
+            ):
+
+                self._previous_track()
+                return
+
+            # ---------------------------------------------
+            # REPLAY
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "play it again",
+                    "play again",
+                    "replay",
+                )
+            ):
+
+                self._replay()
+                return
+
+            # ---------------------------------------------
+            # VOLUME UP
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "volume up",
+                    "increase volume",
+                )
+            ):
+
+                self._change_volume(10)
+                return
+
+            # ---------------------------------------------
+            # VOLUME DOWN
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "volume down",
+                    "decrease volume",
+                )
+            ):
+
+                self._change_volume(-10)
+                return
+
+            # ---------------------------------------------
+            # SET VOLUME
+            # ---------------------------------------------
+
+            if "set volume" in query:
+
+                self._set_volume_from_query(query)
+                return
+
+            # ---------------------------------------------
+            # CURRENTLY PLAYING
+            # ---------------------------------------------
+
+            if any(
+                phrase in query
+                for phrase in (
+                    "what is playing",
+                    "what's playing",
+                    "currently playing",
+                )
+            ):
+
+                self._currently_playing()
+                return
+
+            # ---------------------------------------------
+            # PLAY SONG
+            # ---------------------------------------------
+
+            song_name = self._extract_song_name(query)
+
+            if not song_name:
 
                 speak(
-                    "No previous song found"
+                    "Which song should I play?"
                 )
 
                 return
 
-        # =================================================
-        # NORMAL PLAY COMMAND
-        # =================================================
+            self._play_song(song_name)
 
-        else:
+        except SpotifyException as error:
 
-            song = query
+            self._handle_spotify_error(error)
 
-            prefixes = [
+        except Exception as error:
 
-                "play the song",
-                "play song",
-                "play music",
-                "spotify play",
-                "play"
-            ]
+            print(
+                "Music skill error:",
+                repr(error)
+            )
 
-            for prefix in prefixes:
+            speak(
+                "Something went wrong with Spotify."
+            )
 
-                if song.startswith(prefix):
+    # =====================================================
+    # EXTRACT SONG TITLE
+    # =====================================================
 
-                    song = song[
-                        len(prefix):
-                    ].strip()
+    def _extract_song_name(self, query):
 
-                    break
+        query = query.lower().strip()
 
-            # Remove "on spotify"
+        prefixes = [
+            "please play ",
+            "can you play ",
+            "could you play ",
+            "play me ",
+            "play the song ",
+            "play song ",
+            "play ",
+        ]
 
-            if song.endswith(
-                " on spotify"
-            ):
+        for prefix in prefixes:
 
-                song = song[
-                    :-11
+            if query.startswith(prefix):
+
+                query = query[
+                    len(prefix):
                 ].strip()
 
-        # =================================================
-        # CHECK SONG NAME
-        # =================================================
+                break
 
-        if not song:
+        for suffix in (
+            " on spotify",
+            " please",
+            " for me",
+        ):
 
-            speak(
-                "Which song should I play?"
-            )
+            if query.endswith(suffix):
 
-            return
+                query = query[
+                    :-len(suffix)
+                ].strip()
 
-        # =================================================
-        # SEARCH FOR TRACK
-        # =================================================
+        return query
 
-        track = self._search_track(
-            song
+    # =====================================================
+    # SEARCH FOR A SONG
+    # =====================================================
+
+    def _search_track(self, song_name):
+
+        print(
+            f"\nSearching Spotify for: {song_name}"
         )
 
-        if track is None:
+        results = self.sp.search(
+            q=song_name,
+            type="track",
+            limit=10,
+        )
+
+        tracks = results.get(
+            "tracks",
+            {}
+        ).get(
+            "items",
+            []
+        )
+
+        if not tracks:
+
+            print(
+                "No Spotify search results."
+            )
+
+            return None
+
+        requested = song_name.casefold().strip()
+
+        # Prefer an exact title match.
+        for track in tracks:
+
+            if (
+                track["name"].casefold().strip()
+                == requested
+            ):
+
+                print(
+                    f"Exact title match found: "
+                    f"{track['name']}"
+                )
+
+                return track
+
+        # Otherwise, prefer a title containing the request.
+        for track in tracks:
+
+            if (
+                requested
+                in track["name"].casefold().strip()
+            ):
+
+                print(
+                    f"Partial title match found: "
+                    f"{track['name']}"
+                )
+
+                return track
+
+        # Fall back to Spotify's top-ranked result.
+        track = tracks[0]
+
+        print(
+            f"No title match; using top result: "
+            f"{track['name']}"
+        )
+
+        return track
+
+    # =====================================================
+    # GET SPOTIFY DEVICES
+    # =====================================================
+
+    def _get_device(self):
+
+        print(
+            "\nChecking for Spotify devices..."
+        )
+
+        result = self.sp.devices()
+
+        devices = result.get(
+            "devices",
+            []
+        )
+
+        for device in devices:
+
+            print(
+                f"  Device: {device.get('name')} | "
+                f"Type: {device.get('type')} | "
+                f"Active: {device.get('is_active')} | "
+                f"Restricted: {device.get('is_restricted')}"
+            )
+
+        usable = [
+            device
+            for device in devices
+            if device.get("id")
+            and not device.get(
+                "is_restricted",
+                False
+            )
+        ]
+
+        active_devices = [
+            device
+            for device in usable
+            if device.get("is_active")
+        ]
+
+        if active_devices:
+
+            device = active_devices[0]
+
+            print(
+                f"Using active device: {device['name']}"
+            )
+
+            return device
+
+        computers = [
+            device
+            for device in usable
+            if device.get(
+                "type",
+                ""
+            ).lower() == "computer"
+        ]
+
+        if computers:
+
+            device = computers[0]
+
+            print(
+                f"Using computer device: {device['name']}"
+            )
+
+            return device
+
+        if usable:
+
+            device = usable[0]
+
+            print(
+                f"Using available device: {device['name']}"
+            )
+
+            return device
+
+        print(
+            "No usable Spotify devices found."
+        )
+
+        return None
+
+    # =====================================================
+    # PLAY SONG
+    # =====================================================
+
+    def _play_song(self, song_name):
+
+        track = self._search_track(song_name)
+
+        if not track:
 
             speak(
-                f"I couldn't find {song}"
+                f"I couldn't find {song_name} on Spotify."
             )
 
             return
 
-        # =================================================
-        # TRACK INFORMATION
-        # =================================================
+        track_name = track["name"]
 
-        song_name = track[
-            "name"
-        ]
+        artists = ", ".join(
+            artist["name"]
+            for artist in track.get(
+                "artists",
+                []
+            )
+        )
 
-        artist = track[
-            "artists"
-        ][0]["name"]
+        track_uri = track["uri"]
 
-        track_uri = track[
+        album_uri = track.get(
+            "album",
+            {}
+        ).get(
             "uri"
-        ]
+        )
 
-        spotify_url = track[
-            "external_urls"
-        ]["spotify"]
+        print("\nSelected Spotify track:")
+        print(f"Song: {track_name}")
+        print(f"Artist: {artists}")
+        print(f"Track URI: {track_uri}")
+        print(f"Album URI: {album_uri}")
+
+        if not album_uri:
+
+            speak(
+                "Spotify did not provide an album for this song."
+            )
+
+            return
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available. "
+                "Open Spotify on your phone or computer "
+                "and try again."
+            )
+
+            return
+
+        device_id = device["id"]
 
         print(
-            "\nSelected Spotify track:"
+            f"\nSelected device: {device['name']}"
         )
 
         print(
-            "Song:",
-            song_name
+            "Sending album-context playback request..."
         )
 
-        print(
-            "Artist:",
-            artist
-        )
+        try:
 
-        print(
-            "URI:",
-            track_uri
-        )
+            # Start the album at the requested track.
+            self.sp.start_playback(
+                device_id=device_id,
+                context_uri=album_uri,
+                offset={
+                    "uri": track_uri
+                },
+            )
 
-        # Save the song for:
-        #
-        # "Play it again"
+            # Save playback context.
+            self.context.set(
+                "last_song",
+                track_name
+            )
+
+            self.context.set(
+                "last_song_uri",
+                track_uri
+            )
+
+            self.context.set(
+                "last_song_artist",
+                artists
+            )
+
+            self.context.set(
+                "last_song_album_uri",
+                album_uri
+            )
+
+            self.context.set(
+                "last_spotify_device_id",
+                device_id
+            )
+
+            print(
+                f"Playback request accepted for "
+                f"{track_name} by {artists}"
+            )
+
+            # Enter quiet music mode.
+            # Do not speak over the song.
+            self.context.set(
+                "music_mode",
+                True
+            )
+
+            print(
+                "Music mode enabled. "
+                "Waiting for the September wake word."
+            )
+
+        except SpotifyException:
+            raise
+
+    # =====================================================
+    # PAUSE MUSIC
+    # =====================================================
+
+    def _pause(self):
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        self.sp.pause_playback(
+            device_id=device["id"]
+        )
 
         self.context.set(
-            "last_song",
-            song_name
+            "music_mode",
+            False
         )
 
-        # =================================================
-        # FIND SPOTIFY DEVICE
-        # =================================================
+        speak(
+            "Paused Spotify."
+        )
 
-        print(
-            "\nWaiting for Spotify device..."
+    # =====================================================
+    # SILENT PAUSE FOR WAKE WORD
+    # =====================================================
+
+    def pause_for_wake(self):
+        """
+        Pause Spotify without speaking when September's
+        wake word is detected during music mode.
+        """
+
+        try:
+
+            device_id = self.context.get(
+                "last_spotify_device_id"
+            )
+
+            if device_id:
+
+                self.sp.pause_playback(
+                    device_id=device_id
+                )
+
+            else:
+
+                device = self._get_device()
+
+                if not device:
+
+                    print(
+                        "No Spotify device available to pause."
+                    )
+
+                    return False
+
+                self.sp.pause_playback(
+                    device_id=device["id"]
+                )
+
+            self.context.set(
+                "music_mode",
+                False
+            )
+
+            print(
+                "Spotify paused silently for wake-word interaction."
+            )
+
+            return True
+
+        except SpotifyException as error:
+
+            print(
+                "Spotify pause error while waking:",
+                repr(error)
+            )
+
+            return False
+
+    # =====================================================
+    # RESUME
+    # =====================================================
+
+    def _resume(self):
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        self.sp.start_playback(
+            device_id=device["id"]
+        )
+
+        speak(
+            "Resuming Spotify."
+        )
+
+    # =====================================================
+    # NEXT TRACK
+    # =====================================================
+
+    def _next_track(self):
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        self.sp.next_track(
+            device_id=device["id"]
+        )
+
+        speak(
+            "Skipping to the next song."
+        )
+
+    # =====================================================
+    # PREVIOUS TRACK
+    # =====================================================
+
+    def _previous_track(self):
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        self.sp.previous_track(
+            device_id=device["id"]
+        )
+
+        speak(
+            "Playing the previous song."
+        )
+
+    # =====================================================
+    # REPLAY LAST SONG
+    # =====================================================
+
+    def _replay(self):
+
+        track_uri = self.context.get(
+            "last_song_uri"
+        )
+
+        if not track_uri:
+
+            speak(
+                "You haven't played a song with me yet."
+            )
+
+            return
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        album_uri = self.context.get(
+            "last_song_album_uri"
+        )
+
+        try:
+
+            if not album_uri:
+
+                track = self.sp.track(
+                    track_uri
+                )
+
+                album_uri = track.get(
+                    "album",
+                    {}
+                ).get(
+                    "uri"
+                )
+
+            if not album_uri:
+
+                speak(
+                    "I couldn't find the album for that song."
+                )
+
+                return
+
+            self.sp.start_playback(
+                device_id=device["id"],
+                context_uri=album_uri,
+                offset={
+                    "uri": track_uri
+                },
+            )
+
+            track_name = self.context.get(
+                "last_song",
+                "your song"
+            )
+
+            # Enter quiet music mode again.
+            self.context.set(
+                "music_mode",
+                True
+            )
+
+            print(
+                f"Replaying {track_name}; "
+                "music mode enabled."
+            )
+
+        except SpotifyException:
+            raise
+
+    # =====================================================
+    # VOLUME UP / DOWN
+    # =====================================================
+
+    def _change_volume(self, amount):
+
+        device = self._get_device()
+
+        if not device:
+
+            speak(
+                "No Spotify device is available."
+            )
+
+            return
+
+        current = self.sp.current_playback()
+
+        current_volume = 50
+
+        if current and current.get("device"):
+
+            volume = current["device"].get(
+                "volume_percent"
+            )
+
+            if volume is not None:
+                current_volume = volume
+
+        new_volume = max(
+            0,
+            min(
+                100,
+                current_volume + amount
+            )
+        )
+
+        self.sp.volume(
+            new_volume,
+            device_id=device["id"]
+        )
+
+        speak(
+            f"Spotify volume set to {new_volume} percent."
+        )
+
+    # =====================================================
+    # SET VOLUME
+    # =====================================================
+
+    def _set_volume_from_query(self, query):
+
+        match = re.search(
+            r"set volume(?: to)? (\d+)",
+            query
+        )
+
+        if not match:
+
+            speak(
+                "Tell me a volume from zero to one hundred."
+            )
+
+            return
+
+        volume = max(
+            0,
+            min(
+                100,
+                int(match.group(1))
+            )
         )
 
         device = self._get_device()
 
-        # =================================================
-        # NO DEVICE
-        # =================================================
-
-        if device is None:
+        if not device:
 
             speak(
-                "I couldn't find a Spotify device. "
-                "Please open Spotify and try again."
+                "No Spotify device is available."
             )
 
             return
 
-        # =================================================
-        # DEVICE INFORMATION
-        # =================================================
-
-        device_id = device[
-            "id"
-        ]
-
-        print(
-            "\nSelected device:",
-            device["name"]
+        self.sp.volume(
+            volume,
+            device_id=device["id"]
         )
 
-        # =================================================
-        # ACTIVATE DEVICE IF NECESSARY
-        # =================================================
-
-        if not device["is_active"]:
-
-            try:
-
-                print(
-                    "Activating Spotify device..."
-                )
-
-                self.sp.transfer_playback(
-
-                    device_id=device_id,
-
-                    force_play=False
-                )
-
-                time.sleep(2)
-
-            except SpotifyException as e:
-
-                print(
-                    "Transfer Playback Error:",
-                    e
-                )
-
-        # =================================================
-        # START REQUESTED TRACK
-        # =================================================
-
-        try:
-
-            print(
-                "\nSending playback command..."
-            )
-
-            print(
-                "Requested:",
-                song_name,
-                "by",
-                artist
-            )
-
-            self.sp.start_playback(
-
-                device_id=device_id,
-
-                uris=[
-                    track_uri
-                ]
-            )
-
-        except SpotifyException as e:
-
-            print(
-                "\nSpotify Playback Error:",
-                e
-            )
-
-            if e.http_status == 403:
-
-                speak(
-                    "Spotify playback control "
-                    "requires a Spotify Premium account."
-                )
-
-            else:
-
-                speak(
-                    "I couldn't start that song on Spotify."
-                )
-
-            return
-
-        except Exception as e:
-
-            print(
-                "\nPlayback Error:",
-                e
-            )
-
-            speak(
-                "Something went wrong while "
-                "starting Spotify."
-            )
-
-            return
-
-        # =================================================
-        # VERIFY PLAYBACK
-        # =================================================
-
-        print(
-            "\nVerifying playback..."
+        speak(
+            f"Spotify volume set to {volume} percent."
         )
 
-        playback_result = None
+    # =====================================================
+    # CURRENTLY PLAYING
+    # =====================================================
 
-        # Give Spotify several seconds to update
-        # its current playback information.
+    def _currently_playing(self):
 
-        for attempt in range(5):
+        current = self.sp.current_playback()
 
-            time.sleep(1)
-
-            playback_result = (
-                self._verify_playback(
-                    track_uri
-                )
-            )
-
-            print(
-                f"Playback verification "
-                f"{attempt + 1}/5"
-            )
-
-            # ---------------------------------------------
-            # Correct song is playing
-            # ---------------------------------------------
-
-            if playback_result is True:
-
-                speak(
-                    f"Playing {song_name} by {artist}"
-                )
-
-                return
-
-        # =================================================
-        # DIFFERENT SONG IS PLAYING
-        # =================================================
-
-        if playback_result is False:
+        if not current or not current.get("item"):
 
             speak(
-                f"I sent {song_name} to Spotify, "
-                f"but Spotify is playing a different song."
+                "Spotify doesn't report a song "
+                "playing right now."
             )
 
-        # =================================================
-        # PLAYBACK COULD NOT BE VERIFIED
-        # =================================================
+            return
+
+        track = current["item"]
+
+        artists = ", ".join(
+            artist["name"]
+            for artist in track.get(
+                "artists",
+                []
+            )
+        )
+
+        speak(
+            f"Spotify is playing {track['name']} by {artists}"
+        )
+
+    # =====================================================
+    # SPOTIFY ERROR HANDLING
+    # =====================================================
+
+    def _handle_spotify_error(self, error):
+
+        status = getattr(
+            error,
+            "http_status",
+            None
+        )
+
+        message = getattr(
+            error,
+            "msg",
+            str(error)
+        )
+
+        print(
+            f"Spotify API error: HTTP {status} - {message}"
+        )
+
+        if status == 401:
+
+            speak(
+                "Spotify authorization expired. "
+                "Please reconnect Spotify."
+            )
+
+        elif status == 403:
+
+            speak(
+                "Spotify denied the request. "
+                "Check your app access, Premium subscription, "
+                "and playback permissions."
+            )
+
+        elif status == 404:
+
+            speak(
+                "Spotify could not find an available playback "
+                "device. Open Spotify on your phone or computer "
+                "and try again."
+            )
+
+        elif status == 429:
+
+            speak(
+                "Spotify is rate limiting requests. "
+                "Please try again shortly."
+            )
 
         else:
 
             speak(
-                f"I sent {song_name} to Spotify, "
-                f"but I couldn't verify playback."
+                "Spotify couldn't complete the request. "
+                "Check the console."
             )

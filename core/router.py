@@ -13,19 +13,42 @@ class AssistantRouter:
 
         self.context = context
 
+        # Keep a direct reference so music can be paused
+        # silently when the wake word is detected.
+        self.music_skill = MusicSkill(self.context)
+
         self.skills = [
 
             ReminderSkill(self.context),
             TimeSkill(self.context),
 
-            MusicSkill(self.context),
+            self.music_skill,
             BrowserSkill(self.context),
             SystemSkill(self.context),
             CodingSkill(self.context),
 
-            # AI should stay last
-            AIChatSkill(self.context)
+            # AI should stay last.
+            AIChatSkill(self.context),
         ]
+
+    # =====================================================
+    # PAUSE MUSIC WHEN WAKE WORD IS HEARD
+    # =====================================================
+
+    def pause_music_for_wake(self):
+
+        try:
+
+            return self.music_skill.pause_for_wake()
+
+        except Exception as error:
+
+            print(
+                "Could not pause Spotify when waking:",
+                error
+            )
+
+            return False
 
     # =====================================================
     # SPLIT MULTIPLE TASKS
@@ -35,21 +58,20 @@ class AssistantRouter:
 
         query = query.lower().strip()
 
-        # Normalize punctuation
+        # Normalize punctuation.
         query = query.replace(",", " ")
 
-        # Normalize multiple spaces
+        # Normalize multiple spaces.
         query = " ".join(query.split())
 
         # -------------------------------------------------
-        # FIRST:
-        # Handle strong task separators
+        # Handle strong task separators.
         # -------------------------------------------------
 
         separators = [
             " and then ",
             " after that ",
-            " then "
+            " then ",
         ]
 
         commands = [query]
@@ -72,26 +94,8 @@ class AssistantRouter:
             commands = new_commands
 
         # -------------------------------------------------
-        # SECOND:
-        # Handle plain "and"
-        #
-        # We only split if "and" is followed by a
-        # recognizable action.
-        #
-        # Example:
-        #
-        # "open spotify and play believer"
-        #
-        # becomes:
-        #
-        # "open spotify"
-        # "play believer"
-        #
-        # But:
-        #
-        # "search for tom and jerry"
-        #
-        # stays as ONE task.
+        # Split plain "and" only when followed by a new
+        # action, preserving phrases such as "Tom and Jerry".
         # -------------------------------------------------
 
         final_commands = []
@@ -108,17 +112,11 @@ class AssistantRouter:
 
                 word = words[i]
 
-                # -----------------------------------------
-                # Check for "and"
-                # -----------------------------------------
-
                 if word == "and" and i + 1 < len(words):
 
                     next_word = words[i + 1]
 
-                    # Commands that indicate a new task
                     action_words = [
-
                         "open",
                         "search",
                         "play",
@@ -131,45 +129,37 @@ class AssistantRouter:
                         "shutdown",
                         "start",
                         "launch",
-                        "remind"
+                        "remind",
                     ]
-
-                    # -------------------------------------
-                    # "and" followed by a new action
-                    # -------------------------------------
 
                     if next_word in action_words:
 
-                        # Save the current task
                         if current_command:
 
                             final_commands.append(
-                                " ".join(current_command).strip()
+                                " ".join(
+                                    current_command
+                                ).strip()
                             )
 
-                        # Start a new task
                         current_command = []
 
+                        # Skip "and"; process the action word
+                        # normally on the next iteration.
                         i += 1
 
                         continue
-
-                # -----------------------------------------
-                # Normal word
-                # -----------------------------------------
 
                 current_command.append(word)
 
                 i += 1
 
-            # ---------------------------------------------
-            # Save remaining task
-            # ---------------------------------------------
-
             if current_command:
 
                 final_commands.append(
-                    " ".join(current_command).strip()
+                    " ".join(
+                        current_command
+                    ).strip()
                 )
 
         return final_commands
@@ -183,19 +173,15 @@ class AssistantRouter:
         query = query.lower().strip()
 
         if not query:
-
             return
 
-        # Save complete command
+        # Save the complete command.
         self.context.set(
             "last_command",
             query
         )
 
-        # -------------------------------------------------
-        # Split into tasks
-        # -------------------------------------------------
-
+        # Split into individual tasks.
         commands = self.split_commands(query)
 
         print("\n" + "=" * 50)
@@ -217,7 +203,7 @@ class AssistantRouter:
         print("=" * 50)
 
         # -------------------------------------------------
-        # Execute every task
+        # Execute each task.
         # -------------------------------------------------
 
         for i, command in enumerate(
@@ -230,10 +216,6 @@ class AssistantRouter:
             )
 
             handled = False
-
-            # ---------------------------------------------
-            # Find appropriate skill
-            # ---------------------------------------------
 
             for skill in self.skills:
 
@@ -252,29 +234,35 @@ class AssistantRouter:
 
                         break
 
-                except Exception as e:
+                except Exception as error:
 
                     print(
                         f"Error in "
                         f"{skill.__class__.__name__}:",
-                        e
+                        error
                     )
 
-                    # One failed task should NOT stop
-                    # the remaining tasks.
+                    # A failed task should not stop the
+                    # remaining tasks.
                     handled = True
 
                     break
 
-            # ---------------------------------------------
-            # No skill found
-            # ---------------------------------------------
-
             if not handled:
 
                 print(
-                    f"No skill found for: "
-                    f"{command}"
+                    f"No skill found for: {command}"
                 )
+
+            # If music mode has started, do not execute
+            # subsequent tasks from the same voice command.
+            if self.context.get("music_mode"):
+
+                print(
+                    "Music mode enabled; "
+                    "stopping further task execution."
+                )
+
+                break
 
         print("\nAll tasks processed.")
