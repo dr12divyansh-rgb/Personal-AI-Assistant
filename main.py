@@ -1,6 +1,8 @@
+
 from speech.speech import speak, take_command
 from core.router import AssistantRouter
 from core.context import AssistantContext
+import re
 
 
 # =========================================================
@@ -9,18 +11,8 @@ from core.context import AssistantContext
 
 assistant_awake = False
 
-
-# =========================================================
-# CONTEXT AND ROUTER
-# =========================================================
-
 context = AssistantContext()
 router = AssistantRouter(context)
-
-
-# =========================================================
-# START ASSISTANT
-# =========================================================
 
 speak("September is now online")
 
@@ -40,11 +32,14 @@ WAKE_PHRASES = [
 
 
 def wake_word_detected(query):
-    """Check whether a recognized phrase contains a wake word."""
+
     query = query.lower().strip()
 
     return any(
-        phrase in query
+        re.search(
+            r"\b" + re.escape(phrase) + r"\b",
+            query
+        )
         for phrase in WAKE_PHRASES
     )
 
@@ -57,9 +52,6 @@ while True:
 
     # =====================================================
     # MUSIC MODE
-    #
-    # Keep listening quietly for the wake word while music
-    # plays. Ignore other recognized speech.
     # =====================================================
 
     if context.get("music_mode"):
@@ -68,9 +60,7 @@ while True:
             "Music mode: waiting quietly for 'September'..."
         )
 
-        query = take_command(
-            silent=True
-        )
+        query = take_command(silent=True)
 
         if not query:
             continue
@@ -81,13 +71,9 @@ while True:
                 "Wake word detected during music mode."
             )
 
-            # Pause Spotify without speaking.
             paused = router.pause_music_for_wake()
 
-            context.set(
-                "music_mode",
-                False
-            )
+            context.set("music_mode", False)
 
             assistant_awake = True
 
@@ -96,7 +82,6 @@ while True:
             else:
                 speak("I'm awake and listening.")
 
-        # Ignore all other speech during music mode.
         continue
 
     # =====================================================
@@ -105,35 +90,29 @@ while True:
 
     if not assistant_awake:
 
-        print(
-            "Waiting for wake word..."
-        )
+        print("Waiting for wake word...")
 
-        query = take_command(
-            silent=True
-        )
+        query = take_command(silent=True)
 
         if not query:
             continue
 
-        query = query.lower().strip()
+        normalized_query = query.lower().strip()
 
-        if wake_word_detected(query):
+        if wake_word_detected(normalized_query):
 
             assistant_awake = True
 
             if (
-                "wake up" in query
-                and "september" not in query
+                "wake up" in normalized_query
+                and "september" not in normalized_query
             ):
                 speak(
                     "I am awake now, "
                     "how can I assist you?"
                 )
             else:
-                speak(
-                    "Yes, how can I assist you?"
-                )
+                speak("Yes, how can I assist you?")
 
         continue
 
@@ -141,29 +120,25 @@ while True:
     # AWAKE MODE
     # =====================================================
 
-    query = take_command(
-        silent=False
-    )
+    query = take_command(silent=False)
 
     if not query:
         continue
 
-    query = query.lower().strip()
+    # Preserve original recognized text.
+    query = query.strip()
 
-    print(
-        "You said:",
-        query
-    )
+    normalized_query = query.lower().strip()
+
+    print("You said:", query)
 
     # =====================================================
     # WAKE-WORD-ONLY QUERIES
     # =====================================================
 
-    if query in WAKE_PHRASES:
+    if normalized_query in WAKE_PHRASES:
 
-        speak(
-            "Yes, how can I assist you?"
-        )
+        speak("Yes, how can I assist you?")
 
         continue
 
@@ -171,14 +146,9 @@ while True:
     # PROCESS COMMAND
     # =====================================================
 
-    context.set(
-        "sleep_requested",
-        False
-    )
+    context.set("sleep_requested", False)
 
-    router.process(
-        query
-    )
+    router.process(query)
 
     # =====================================================
     # ENTER MUSIC MODE
@@ -195,20 +165,15 @@ while True:
         continue
 
     # =====================================================
-    # CHECK WHETHER SEPTEMBER WAS ASKED TO SLEEP
+    # CHECK SLEEP REQUEST
     # =====================================================
 
     if context.get("sleep_requested"):
 
-        speak(
-            "Going to sleep"
-        )
+        speak("Going to sleep")
 
         assistant_awake = False
 
-        context.set(
-            "sleep_requested",
-            False
-        )
+        context.set("sleep_requested", False)
 
         continue

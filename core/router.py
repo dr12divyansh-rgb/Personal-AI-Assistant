@@ -1,3 +1,6 @@
+
+import re
+
 from skills.music_skill import MusicSkill
 from skills.browser_skill import BrowserSkill
 from skills.ai_chat_skill import AIChatSkill
@@ -7,28 +10,28 @@ from skills.reminder_skill import ReminderSkill
 from skills.time_skill import TimeSkill
 from skills.file_skill import FileSkill
 
+
 class AssistantRouter:
 
     def __init__(self, context):
 
         self.context = context
 
-        # Keep a direct reference so music can be paused
-        # silently when the wake word is detected.
-        self.music_skill = MusicSkill(self.context)
+        self.music_skill = MusicSkill(context)
+        self.file_skill = FileSkill(context)
 
         self.skills = [
 
-            ReminderSkill(self.context),
-            TimeSkill(self.context),
-            FileSkill(context),
+            self.file_skill,
+            ReminderSkill(context),
+            TimeSkill(context),
             self.music_skill,
-            BrowserSkill(self.context),
-            SystemSkill(self.context),
-            CodingSkill(self.context),
+            BrowserSkill(context),
+            SystemSkill(context),
+            CodingSkill(context),
 
-            # AI should stay last.
-            AIChatSkill(self.context),
+            # AI should always stay last.
+            AIChatSkill(context),
         ]
 
     # =====================================================
@@ -56,113 +59,57 @@ class AssistantRouter:
 
     def split_commands(self, query):
 
-        query = query.lower().strip()
+        query = query.strip()
 
-        # Normalize punctuation.
-        query = query.replace(",", " ")
+        # File editing commands must remain intact.
+        if self.file_skill.is_edit_command(query):
 
-        # Normalize multiple spaces.
-        query = " ".join(query.split())
+            return [query]
 
-        # -------------------------------------------------
-        # Handle strong task separators.
-        # -------------------------------------------------
+        action_words = (
+            "open|search|play|close|exit|quit|lock|"
+            "sleep|restart|shutdown|start|launch|"
+            "remind|create|make|find|locate|read|"
+            "write|append|replace|show|count"
+        )
 
-        separators = [
-            " and then ",
-            " after that ",
-            " then ",
-        ]
+        separator = re.compile(
+            r"\s+(?:and then|after that|then)\s+"
+            r"|\s+and\s+(?=(?:" + action_words + r")\b)",
+            re.IGNORECASE
+        )
 
-        commands = [query]
+        commands = []
+        remaining = query
 
-        for separator in separators:
+        while remaining:
 
-            new_commands = []
+            remaining = remaining.strip()
 
-            for command in commands:
+            # Protect editing commands appearing after
+            # another task in the same utterance.
+            if self.file_skill.is_edit_command(remaining):
 
-                parts = command.split(separator)
+                commands.append(remaining)
+                break
 
-                for part in parts:
+            match = separator.search(remaining)
 
-                    part = part.strip()
+            if not match:
 
-                    if part:
-                        new_commands.append(part)
+                if remaining:
+                    commands.append(remaining)
 
-            commands = new_commands
+                break
 
-        # -------------------------------------------------
-        # Split plain "and" only when followed by a new
-        # action, preserving phrases such as "Tom and Jerry".
-        # -------------------------------------------------
+            command = remaining[:match.start()].strip()
 
-        final_commands = []
+            if command:
+                commands.append(command)
 
-        for command in commands:
+            remaining = remaining[match.end():]
 
-            words = command.split()
-
-            current_command = []
-
-            i = 0
-
-            while i < len(words):
-
-                word = words[i]
-
-                if word == "and" and i + 1 < len(words):
-
-                    next_word = words[i + 1]
-
-                    action_words = [
-                        "open",
-                        "search",
-                        "play",
-                        "close",
-                        "exit",
-                        "quit",
-                        "lock",
-                        "sleep",
-                        "restart",
-                        "shutdown",
-                        "start",
-                        "launch",
-                        "remind",
-                    ]
-
-                    if next_word in action_words:
-
-                        if current_command:
-
-                            final_commands.append(
-                                " ".join(
-                                    current_command
-                                ).strip()
-                            )
-
-                        current_command = []
-
-                        # Skip "and"; process the action word
-                        # normally on the next iteration.
-                        i += 1
-
-                        continue
-
-                current_command.append(word)
-
-                i += 1
-
-            if current_command:
-
-                final_commands.append(
-                    " ".join(
-                        current_command
-                    ).strip()
-                )
-
-        return final_commands
+        return commands
 
     # =====================================================
     # PROCESS COMMAND
@@ -170,50 +117,34 @@ class AssistantRouter:
 
     def process(self, query):
 
-        query = query.lower().strip()
+        query = query.strip()
 
         if not query:
             return
 
-        # Save the complete command.
-        self.context.set(
-            "last_command",
-            query
-        )
+        self.context.set("last_command", query)
 
-        # Split into individual tasks.
         commands = self.split_commands(query)
 
         print("\n" + "=" * 50)
-
         print("COMMAND RECEIVED:")
         print(query)
 
         print("\nTASKS DETECTED:")
 
-        for i, command in enumerate(
-            commands,
-            1
-        ):
+        for i, command in enumerate(commands, 1):
 
-            print(
-                f"  Task {i}: {command}"
-            )
+            print(f"  Task {i}: {command}")
 
         print("=" * 50)
 
-        # -------------------------------------------------
-        # Execute each task.
-        # -------------------------------------------------
+        # =================================================
+        # EXECUTE TASKS
+        # =================================================
 
-        for i, command in enumerate(
-            commands,
-            1
-        ):
+        for i, command in enumerate(commands, 1):
 
-            print(
-                f"\nExecuting Task {i}: {command}"
-            )
+            print(f"\nExecuting Task {i}: {command}")
 
             handled = False
 
@@ -221,17 +152,28 @@ class AssistantRouter:
 
                 try:
 
-                    if skill.can_handle(command):
+                    # FileSkill receives original text.
+                    # Existing skills receive lowercase text.
+                    skill_query = (
+                        command
+                        if skill is self.file_skill
+                        else " ".join(
+                            command.lower()
+                            .replace(",", " ")
+                            .split()
+                        )
+                    )
+
+                    if skill.can_handle(skill_query):
 
                         print(
                             f"Skill: "
                             f"{skill.__class__.__name__}"
                         )
 
-                        skill.handle(command)
+                        skill.handle(skill_query)
 
                         handled = True
-
                         break
 
                 except Exception as error:
@@ -242,10 +184,7 @@ class AssistantRouter:
                         error
                     )
 
-                    # A failed task should not stop the
-                    # remaining tasks.
                     handled = True
-
                     break
 
             if not handled:
@@ -254,13 +193,22 @@ class AssistantRouter:
                     f"No skill found for: {command}"
                 )
 
-            # If music mode has started, do not execute
-            # subsequent tasks from the same voice command.
+            # Preserve existing music-mode behavior.
             if self.context.get("music_mode"):
 
                 print(
                     "Music mode enabled; "
                     "stopping further task execution."
+                )
+
+                break
+
+            # Do not execute more tasks while waiting
+            # for approval of a file modification.
+            if self.file_skill.has_pending_edit():
+
+                print(
+                    "Waiting for file edit confirmation."
                 )
 
                 break
