@@ -5,7 +5,7 @@ from skills.system_skill import SystemSkill
 from skills.coding_skill import CodingSkill
 from skills.reminder_skill import ReminderSkill
 from skills.time_skill import TimeSkill
-
+from skills.file_skill import FileSkill
 
 class AssistantRouter:
 
@@ -21,7 +21,7 @@ class AssistantRouter:
 
             ReminderSkill(self.context),
             TimeSkill(self.context),
-
+            FileSkill(context),
             self.music_skill,
             BrowserSkill(self.context),
             SystemSkill(self.context),
