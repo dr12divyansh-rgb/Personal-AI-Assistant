@@ -70,7 +70,7 @@ class AssistantRouter:
             "open|search|play|close|exit|quit|lock|"
             "sleep|restart|shutdown|start|launch|"
             "remind|create|make|find|locate|read|"
-            "write|append|replace|show|count"
+            "write|append|replace|show|count|delete|remove|update"
         )
 
         separator = re.compile(
